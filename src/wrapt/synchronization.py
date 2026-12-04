@@ -6,7 +6,6 @@ wrapped callable (without converting it), and ``async_to_sync`` /
 ``sync_to_async`` for bridging between the two.
 """
 
-import asyncio
 import sys
 import warnings
 from functools import partial
@@ -267,6 +266,8 @@ def async_to_sync(wrapped):
         )
 
     def wrapper(wrapped, instance, args, kwargs):
+        import asyncio
+
         return asyncio.run(wrapped(*args, **kwargs))
 
     return _SyncFunctionWrapper(wrapped, wrapper, generator=False)
@@ -306,6 +307,8 @@ def sync_to_async(wrapped):
         )
 
     async def wrapper(wrapped, instance, args, kwargs):
+        import asyncio
+
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, partial(wrapped, *args, **kwargs))
 
@@ -492,6 +495,8 @@ def synchronized(wrapped):
                 lock = vars(context).get("_synchronized_async_lock", None)
 
                 if lock is None:
+                    import asyncio
+
                     lock = asyncio.Lock()
                     setattr(context, "_synchronized_async_lock", lock)
 

@@ -1,4 +1,7 @@
 import asyncio
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 
 import wrapt
@@ -31,6 +34,19 @@ class C1:
 
 
 class TestAsyncDecorator(unittest.TestCase):
+
+    def test_plain_import_does_not_load_asyncio(self):
+        package_root = Path(wrapt.__file__).resolve().parents[1]
+        script = (
+            "import sys\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "assert 'asyncio' not in sys.modules\n"
+            "import wrapt\n"
+            "assert 'asyncio' not in sys.modules, 'importing wrapt loaded asyncio'\n"
+        )
+        subprocess.run(
+            [sys.executable, "-I", "-S", "-c", script, str(package_root)], check=True
+        )
 
     def test_async_function(self):
         self.assertEqual(_run(async_function()), "function")
