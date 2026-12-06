@@ -241,6 +241,23 @@ static inline PyObject *wrapt_acquire_wrapped(WraptObjectProxyObject *self)
   return wrapt_acquire_field((PyObject *)self, &self->wrapped);
 }
 
+/* Test whether the wrapped object field is unset, reading it inside the
+ * owning object's critical section so the read cannot race a concurrent
+ * swap of __wrapped__ on a free-threaded build. A plain unlocked
+ * "!self->wrapped" is a data race there. No reference is taken, as the
+ * result is only compared with NULL. */
+
+static inline int wrapt_wrapped_is_unset(WraptObjectProxyObject *self)
+{
+  int unset;
+
+  Py_BEGIN_CRITICAL_SECTION(self);
+  unset = (self->wrapped == NULL);
+  Py_END_CRITICAL_SECTION();
+
+  return unset;
+}
+
 /* ------------------------------------------------------------------------- */
 
 /* Get module state for the wrapt module given any type whose MRO includes
@@ -563,7 +580,7 @@ static int wrapt_unwrap_operand(PyObject **op)
 
   proxy = (WraptObjectProxyObject *)*op;
 
-  if (!proxy->wrapped)
+  if (wrapt_wrapped_is_unset(proxy))
   {
     if (raise_uninitialized_wrapper_error(proxy) == -1)
       return -1;
@@ -778,7 +795,7 @@ static void WraptObjectProxy_dealloc(WraptObjectProxyObject *self)
 
 static PyObject *WraptObjectProxy_repr(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -804,7 +821,7 @@ static PyObject *WraptObjectProxy_repr(WraptObjectProxyObject *self)
 
 static Py_hash_t WraptObjectProxy_hash(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return -1;
@@ -823,7 +840,7 @@ static Py_hash_t WraptObjectProxy_hash(WraptObjectProxyObject *self)
 
 static PyObject *WraptObjectProxy_str(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -981,7 +998,7 @@ static PyObject *WraptObjectProxy_power(PyObject *o1, PyObject *o2,
 
 static PyObject *WraptObjectProxy_negative(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1000,7 +1017,7 @@ static PyObject *WraptObjectProxy_negative(WraptObjectProxyObject *self)
 
 static PyObject *WraptObjectProxy_positive(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1019,7 +1036,7 @@ static PyObject *WraptObjectProxy_positive(WraptObjectProxyObject *self)
 
 static PyObject *WraptObjectProxy_absolute(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1038,7 +1055,7 @@ static PyObject *WraptObjectProxy_absolute(WraptObjectProxyObject *self)
 
 static int WraptObjectProxy_bool(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return -1;
@@ -1057,7 +1074,7 @@ static int WraptObjectProxy_bool(WraptObjectProxyObject *self)
 
 static PyObject *WraptObjectProxy_invert(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1181,7 +1198,7 @@ static PyObject *WraptObjectProxy_or(PyObject *o1, PyObject *o2)
 
 static PyObject *WraptObjectProxy_long(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1200,7 +1217,7 @@ static PyObject *WraptObjectProxy_long(WraptObjectProxyObject *self)
 
 static PyObject *WraptObjectProxy_float(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1222,7 +1239,7 @@ static PyObject *WraptObjectProxy_inplace_add(WraptObjectProxyObject *self,
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1317,7 +1334,7 @@ static PyObject *WraptObjectProxy_inplace_subtract(WraptObjectProxyObject *self,
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1405,7 +1422,7 @@ static PyObject *WraptObjectProxy_inplace_multiply(WraptObjectProxyObject *self,
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1494,7 +1511,7 @@ WraptObjectProxy_inplace_remainder(WraptObjectProxyObject *self,
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1583,7 +1600,7 @@ static PyObject *WraptObjectProxy_inplace_power(WraptObjectProxyObject *self,
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1671,7 +1688,7 @@ static PyObject *WraptObjectProxy_inplace_lshift(WraptObjectProxyObject *self,
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1759,7 +1776,7 @@ static PyObject *WraptObjectProxy_inplace_rshift(WraptObjectProxyObject *self,
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1847,7 +1864,7 @@ static PyObject *WraptObjectProxy_inplace_and(WraptObjectProxyObject *self,
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -1935,7 +1952,7 @@ static PyObject *WraptObjectProxy_inplace_xor(WraptObjectProxyObject *self,
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2023,7 +2040,7 @@ static PyObject *WraptObjectProxy_inplace_or(WraptObjectProxyObject *self,
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2154,7 +2171,7 @@ WraptObjectProxy_inplace_floor_divide(WraptObjectProxyObject *self,
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2243,7 +2260,7 @@ WraptObjectProxy_inplace_true_divide(WraptObjectProxyObject *self,
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2328,7 +2345,7 @@ WraptObjectProxy_inplace_true_divide(WraptObjectProxyObject *self,
 
 static PyObject *WraptObjectProxy_index(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2371,7 +2388,7 @@ static PyObject *WraptObjectProxy_inplace_matrix_multiply(
 {
   PyObject *object = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2456,7 +2473,7 @@ static PyObject *WraptObjectProxy_inplace_matrix_multiply(
 
 static Py_ssize_t WraptObjectProxy_length(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return -1;
@@ -2476,7 +2493,7 @@ static Py_ssize_t WraptObjectProxy_length(WraptObjectProxyObject *self)
 static int WraptObjectProxy_contains(WraptObjectProxyObject *self,
                                      PyObject *value)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return -1;
@@ -2496,7 +2513,7 @@ static int WraptObjectProxy_contains(WraptObjectProxyObject *self,
 static PyObject *WraptObjectProxy_getitem(WraptObjectProxyObject *self,
                                           PyObject *key)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2516,7 +2533,7 @@ static PyObject *WraptObjectProxy_getitem(WraptObjectProxyObject *self,
 static int WraptObjectProxy_setitem(WraptObjectProxyObject *self, PyObject *key,
                                     PyObject *value)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return -1;
@@ -2560,7 +2577,7 @@ static PyObject *WraptObjectProxy_self_setattr(WraptObjectProxyObject *self,
 static PyObject *WraptObjectProxy_dir(WraptObjectProxyObject *self,
                                       PyObject *args)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2583,7 +2600,7 @@ static PyObject *WraptObjectProxy_enter(WraptObjectProxyObject *self,
   PyObject *method = NULL;
   PyObject *result = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2617,7 +2634,7 @@ static PyObject *WraptObjectProxy_exit(WraptObjectProxyObject *self,
   PyObject *method = NULL;
   PyObject *result = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2651,7 +2668,7 @@ static PyObject *WraptObjectProxy_aenter(WraptObjectProxyObject *self,
   PyObject *method = NULL;
   PyObject *result = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2685,7 +2702,7 @@ static PyObject *WraptObjectProxy_aexit(WraptObjectProxyObject *self,
   PyObject *method = NULL;
   PyObject *result = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2749,7 +2766,7 @@ static PyObject *WraptObjectProxy_reduce(WraptObjectProxyObject *self,
 static PyObject *WraptObjectProxy_bytes(WraptObjectProxyObject *self,
                                         PyObject *args)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2772,7 +2789,7 @@ static PyObject *WraptObjectProxy_format(WraptObjectProxyObject *self,
 {
   PyObject *format_spec = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2795,7 +2812,7 @@ static PyObject *WraptObjectProxy_format(WraptObjectProxyObject *self,
 static PyObject *WraptObjectProxy_reversed(WraptObjectProxyObject *self,
                                            PyObject *args)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2825,7 +2842,7 @@ static PyObject *WraptObjectProxy_round(WraptObjectProxyObject *self,
 
   char *const kwlist[] = {"ndigits", NULL};
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2871,7 +2888,7 @@ static PyObject *wrapt_call_math_unary(WraptObjectProxyObject *self,
   PyObject *function = NULL;
   PyObject *result = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2931,7 +2948,7 @@ static PyObject *WraptObjectProxy_ceil(WraptObjectProxyObject *self,
 static PyObject *WraptObjectProxy_complex(WraptObjectProxyObject *self,
                                           PyObject *args)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -2957,7 +2974,7 @@ static PyObject *WraptObjectProxy_mro_entries(WraptObjectProxyObject *self,
   PyObject *result = NULL;
   int is_type = 0;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3015,7 +3032,7 @@ static PyObject *WraptObjectProxy_mro_entries(WraptObjectProxyObject *self,
 
 static PyObject *WraptObjectProxy_get_name(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3039,7 +3056,7 @@ static PyObject *WraptObjectProxy_get_name(WraptObjectProxyObject *self)
 static int WraptObjectProxy_set_name(WraptObjectProxyObject *self,
                                      PyObject *value)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return -1;
@@ -3062,7 +3079,7 @@ static int WraptObjectProxy_set_name(WraptObjectProxyObject *self,
 
 static PyObject *WraptObjectProxy_get_qualname(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3086,7 +3103,7 @@ static PyObject *WraptObjectProxy_get_qualname(WraptObjectProxyObject *self)
 static int WraptObjectProxy_set_qualname(WraptObjectProxyObject *self,
                                          PyObject *value)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return -1;
@@ -3109,7 +3126,7 @@ static int WraptObjectProxy_set_qualname(WraptObjectProxyObject *self,
 
 static PyObject *WraptObjectProxy_get_module(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3178,7 +3195,7 @@ static int WraptObjectProxy_set_module(WraptObjectProxyObject *self,
 {
   int result;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return -1;
@@ -3207,7 +3224,7 @@ static int WraptObjectProxy_set_module(WraptObjectProxyObject *self,
 
 static PyObject *WraptObjectProxy_get_doc(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3233,7 +3250,7 @@ static int WraptObjectProxy_set_doc(WraptObjectProxyObject *self,
 {
   int result;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return -1;
@@ -3262,7 +3279,7 @@ static int WraptObjectProxy_set_doc(WraptObjectProxyObject *self,
 
 static PyObject *WraptObjectProxy_get_class(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3286,7 +3303,7 @@ static PyObject *WraptObjectProxy_get_class(WraptObjectProxyObject *self)
 static int WraptObjectProxy_set_class(WraptObjectProxyObject *self,
                                       PyObject *value)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return -1;
@@ -3310,7 +3327,7 @@ static int WraptObjectProxy_set_class(WraptObjectProxyObject *self,
 static PyObject *
 WraptObjectProxy_get_annotations(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3334,7 +3351,7 @@ WraptObjectProxy_get_annotations(WraptObjectProxyObject *self)
 static int WraptObjectProxy_set_annotations(WraptObjectProxyObject *self,
                                             PyObject *value)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return -1;
@@ -3357,7 +3374,7 @@ static int WraptObjectProxy_set_annotations(WraptObjectProxyObject *self,
 
 static PyObject *WraptObjectProxy_get_dict(WraptObjectProxyObject *self)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3421,7 +3438,7 @@ static PyObject *WraptObjectProxy_get_wrapped(WraptObjectProxyObject *self)
 {
   PyObject *value = NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3567,7 +3584,7 @@ static PyObject *WraptObjectProxy_getattr(WraptObjectProxyObject *self,
   if (!PyArg_ParseTuple(args, "U:__getattr__", &name))
     return NULL;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3641,7 +3658,7 @@ static int WraptObjectProxy_setattro(WraptObjectProxyObject *self,
   if (wrapt_type_has_attr(Py_TYPE(self), name))
     return PyObject_GenericSetAttr((PyObject *)self, name, value);
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return -1;
@@ -3661,7 +3678,7 @@ static int WraptObjectProxy_setattro(WraptObjectProxyObject *self,
 static PyObject *WraptObjectProxy_richcompare(WraptObjectProxyObject *self,
                                               PyObject *other, int opcode)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3684,7 +3701,7 @@ WraptObjectProxy_instancecheck(WraptObjectProxyObject *self,
 {
   int check = 0;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3715,7 +3732,7 @@ WraptObjectProxy_subclasscheck(WraptObjectProxyObject *self,
 
   int check = 0;
 
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -3891,7 +3908,7 @@ static PyType_Spec WraptObjectProxy_spec = {
 static PyObject *WraptCallableObjectProxy_call(WraptObjectProxyObject *self,
                                                PyObject *args, PyObject *kwds)
 {
-  if (!self->wrapped)
+  if (wrapt_wrapped_is_unset(self))
   {
     if (raise_uninitialized_wrapper_error(self) == -1)
       return NULL;
@@ -4751,7 +4768,7 @@ WraptFunctionWrapperBase_descr_get(WraptFunctionWrapperObject *self,
       {
         WraptObjectProxyObject *parent_proxy = (WraptObjectProxyObject *)parent;
 
-        if (!parent_proxy->wrapped)
+        if (wrapt_wrapped_is_unset(parent_proxy))
         {
           if (raise_uninitialized_wrapper_error(parent_proxy) == -1)
             goto finally;
