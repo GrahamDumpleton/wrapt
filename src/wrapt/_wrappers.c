@@ -5141,7 +5141,23 @@ WraptBoundFunctionWrapper_call(WraptFunctionWrapperObject *self, PyObject *args,
       int check = PyObject_IsInstance(call_instance, owner);
 
       if (check < 0)
-        goto finally;
+      {
+        /*
+         * A typing.Protocol which isn't runtime checkable raises
+         * TypeError from isinstance(), so fall back to checking the
+         * class hierarchy directly.
+         */
+
+        if (!PyErr_ExceptionMatches(PyExc_TypeError))
+          goto finally;
+
+        PyErr_Clear();
+
+        check = PySequence_Contains(Py_TYPE(call_instance)->tp_mro, owner);
+
+        if (check < 0)
+          goto finally;
+      }
 
       if (check)
       {

@@ -1,5 +1,6 @@
 import unittest
 import sys
+import typing
 import warnings
 
 import wrapt
@@ -470,6 +471,33 @@ class TestMonkeyPatching(unittest.TestCase):
 
         self.assertEqual(result, (_args, _kwargs))
         self.assertEqual(called[0], (_args, _kwargs))
+
+    def test_wrap_function_wrapper_protocol_method_via_class(self):
+
+        class Protocol(typing.Protocol):
+            def method(self, *args, **kwargs):
+                return args, kwargs
+
+        class Class(Protocol):
+            pass
+
+        _args = (1, 2)
+        _kwargs = {"one": 1, "two": 2}
+
+        called = []
+
+        def wrapper(wrapped, instance, args, kwargs):
+            called.append((instance, args, kwargs))
+            return wrapped(*args, **kwargs)
+
+        wrapt.wrap_function_wrapper(Protocol, "method", wrapper)
+
+        _instance = Class()
+
+        result = Protocol.method(_instance, *_args, **_kwargs)
+
+        self.assertEqual(result, (_args, _kwargs))
+        self.assertEqual(called[0], (_instance, _args, _kwargs))
 
 class TestExplicitMonkeyPatching(unittest.TestCase):
 
