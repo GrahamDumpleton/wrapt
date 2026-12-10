@@ -1058,6 +1058,16 @@ _FUNCTION_WRAPPER_SLOTS = frozenset(
 )
 
 
+def _is_instance_of_owner(instance, owner):
+    # A typing.Protocol which isn't runtime checkable raises TypeError from
+    # isinstance(), so fall back to checking the class hierarchy directly.
+
+    try:
+        return isinstance(instance, owner)
+    except TypeError:
+        return owner in type(instance).__mro__
+
+
 class BoundFunctionWrapper(_FunctionWrapperBase):
     """A wrapper for bound methods, classmethods, and staticmethods."""
 
@@ -1111,7 +1121,7 @@ class BoundFunctionWrapper(_FunctionWrapperBase):
         if self._self_binding == "function":
             if self._self_instance is None and args:
                 instance, newargs = args[0], args[1:]
-                if isinstance(instance, self._self_owner):
+                if _is_instance_of_owner(instance, self._self_owner):
                     wrapped = PartialCallableObjectProxy(self.__wrapped__, instance)
                     return self._self_wrapper(wrapped, instance, newargs, kwargs)
 
@@ -1129,7 +1139,7 @@ class BoundFunctionWrapper(_FunctionWrapperBase):
                 # see anything as being different.
 
                 instance, newargs = args[0], args[1:]
-                if isinstance(instance, self._self_owner):
+                if _is_instance_of_owner(instance, self._self_owner):
                     wrapped = PartialCallableObjectProxy(self.__wrapped__, instance)
                     return self._self_wrapper(wrapped, instance, newargs, kwargs)
 
