@@ -326,6 +326,33 @@ class TestAutoObjectProxy(unittest.TestCase):
 
         self.assertEqual(list(proxy), [1, 2, 3])
 
+    def test_enum_member_is_not_iterable(self):
+        import collections.abc
+        import enum
+
+        class Color(enum.Enum):
+            RED = 1
+
+        member = Color.RED
+
+        # An enum member is not iterable, even though dir() of its type
+        # includes the __iter__() which the metaclass provides for the
+        # enum class itself.
+
+        self.assertNotIsInstance(member, collections.abc.Iterable)
+
+        proxy = wrapt.AutoObjectProxy(member)
+
+        self.assertNotIsInstance(proxy, collections.abc.Iterable)
+        self.assertRaises(TypeError, list, proxy)
+
+        # The enum class itself is iterable through the metaclass, so a
+        # proxy for the class must still be iterable.
+
+        class_proxy = wrapt.AutoObjectProxy(Color)
+
+        self.assertEqual(list(class_proxy), [Color.RED])
+
     def test_wrapped_class_is_not_descriptor(self):
         class Descriptor:
             def __get__(self, instance, owner=None):
@@ -686,6 +713,20 @@ class TestAutoObjectProxyReassignment(unittest.TestCase):
         proxy.__wrapped__ = instance
 
         self.assertFalse(inspect.isawaitable(proxy))
+
+    def test_enum_member_is_not_iterable_on_reassignment(self):
+        import collections.abc
+        import enum
+
+        class Color(enum.Enum):
+            RED = 1
+
+        proxy = wrapt.AutoObjectProxy([1, 2, 3])
+
+        proxy.__wrapped__ = Color.RED
+
+        self.assertNotIsInstance(proxy, collections.abc.Iterable)
+        self.assertRaises(TypeError, list, proxy)
 
     def test_wrapped_class_is_not_descriptor_on_reassignment(self):
         class Descriptor:
