@@ -1,4 +1,6 @@
+import inspect
 import sys
+import typing
 import unittest
 
 import wrapt
@@ -422,3 +424,314 @@ class TestDeferredAnnotationEvaluation(unittest.TestCase):
             wrapper.__annotations__,
             {"a": int, "b": str, "return": list[int]},
         )
+
+
+class TestWrappedAnnotationReplacement(unittest.TestCase):
+    """Test that replacing annotations on the wrapped object is reflected."""
+
+    def test_replace_annotations_on_unannotated_function_wrapper(self):
+        def target(value):
+            return value
+
+        wrapper = wrapt.FunctionWrapper(target, passthru_wrapper)
+        target.__annotations__ = {"value": int}
+
+        self.assertEqual(wrapper.__annotations__, {"value": int})
+        self.assertEqual(
+            str(inspect.signature(wrapper, follow_wrapped=False)), "(value: int)"
+        )
+
+    def test_replace_annotations_on_annotated_function_wrapper(self):
+        def target(value: str) -> str:
+            return value
+
+        wrapper = wrapt.FunctionWrapper(target, passthru_wrapper)
+        target.__annotations__ = {"value": int, "return": int}
+
+        self.assertEqual(wrapper.__annotations__, {"value": int, "return": int})
+        self.assertEqual(
+            str(inspect.signature(wrapper, follow_wrapped=False)),
+            "(value: int) -> int",
+        )
+
+        target.__annotations__["return"] = float
+
+        self.assertEqual(wrapper.__annotations__, {"value": int, "return": float})
+
+        del target.__annotations__
+
+        self.assertEqual(wrapper.__annotations__, {})
+        self.assertEqual(
+            str(inspect.signature(wrapper, follow_wrapped=False)), "(value)"
+        )
+
+    def test_replace_annotations_after_setting_via_wrapper(self):
+        def target(value):
+            return value
+
+        wrapper = wrapt.FunctionWrapper(target, passthru_wrapper)
+        wrapper.__annotations__ = {"value": str}
+        target.__annotations__ = {"value": int}
+
+        self.assertEqual(wrapper.__annotations__, {"value": int})
+        self.assertEqual(
+            str(inspect.signature(wrapper, follow_wrapped=False)), "(value: int)"
+        )
+
+    def test_replace_annotations_on_proxy_variants(self):
+        def make_target():
+            def target(value):
+                return value
+
+            return target
+
+        for proxy_cls in (
+            wrapt.BaseObjectProxy,
+            wrapt.ObjectProxy,
+            wrapt.CallableObjectProxy,
+            wrapt.PartialCallableObjectProxy,
+            wrapt.AutoObjectProxy,
+        ):
+            with self.subTest(proxy_cls=proxy_cls.__name__):
+                target = make_target()
+                proxy = proxy_cls(target)
+                target.__annotations__ = {"value": int}
+
+                self.assertEqual(proxy.__annotations__, {"value": int})
+                if callable(proxy):
+                    self.assertEqual(
+                        str(inspect.signature(proxy, follow_wrapped=False)),
+                        "(value: int)",
+                    )
+
+        lazy_target = make_target()
+        lazy_proxy = wrapt.LazyObjectProxy(
+            lambda: lazy_target, interface=type(lazy_target)
+        )
+        self.assertEqual(lazy_proxy.__annotations__, {})
+        lazy_target.__annotations__ = {"value": int}
+        self.assertEqual(lazy_proxy.__annotations__, {"value": int})
+        self.assertEqual(
+            str(inspect.signature(lazy_proxy, follow_wrapped=False)), "(value: int)"
+        )
+
+    def test_replace_annotations_on_bound_function_wrapper(self):
+        class Target:
+            def method(self, value: str) -> str:
+                return value
+
+        wrapper = wrapt.FunctionWrapper(Target.method, passthru_wrapper)
+        bound = wrapper.__get__(Target(), Target)
+        Target.method.__annotations__ = {"value": int, "return": int}
+
+        self.assertEqual(bound.__annotations__, {"value": int, "return": int})
+        self.assertEqual(
+            str(inspect.signature(bound, follow_wrapped=False)),
+            "(value: int) -> int",
+        )
+
+    def test_replace_annotations_on_decorator(self):
+        @passthru_decorator
+        def target(value):
+            return value
+
+        target.__wrapped__.__annotations__ = {"value": int}
+
+        self.assertEqual(target.__annotations__, {"value": int})
+        self.assertEqual(
+            str(inspect.signature(target, follow_wrapped=False)), "(value: int)"
+        )
+
+    def test_replace_annotations_on_nested_wrapper(self):
+        def target(value):
+            return value
+
+        inner = wrapt.FunctionWrapper(target, passthru_wrapper)
+        outer = wrapt.FunctionWrapper(inner, passthru_wrapper)
+        target.__annotations__ = {"value": int}
+
+        self.assertEqual(outer.__annotations__, {"value": int})
+        self.assertEqual(
+            str(inspect.signature(outer, follow_wrapped=False)), "(value: int)"
+        )
+
+    @unittest.skipIf(
+        sys.version_info < (3, 14),
+        "Deferred annotation evaluation requires Python 3.14+",
+    )
+    def test_replace_annotate_python_314_plus(self):
+        def target(value: str) -> str:
+            return value
+
+        wrapper = wrapt.FunctionWrapper(target, passthru_wrapper)
+        target.__annotate__ = lambda format: {"value": int, "return": int}
+
+        self.assertIs(wrapper.__annotate__, target.__annotate__)
+        self.assertEqual(wrapper.__annotations__, {"value": int, "return": int})
+        self.assertEqual(
+            str(inspect.signature(wrapper, follow_wrapped=False)),
+            "(value: int) -> int",
+        )
+
+        target.__annotations__ = {"value": float, "return": float}
+
+        self.assertIsNone(wrapper.__annotate__)
+        self.assertEqual(wrapper.__annotations__, {"value": float, "return": float})
+
+    @unittest.skipIf(
+        sys.version_info < (3, 14),
+        "Deferred annotation evaluation requires Python 3.14+",
+    )
+    def test_replace_shadowed_annotations_python_314_plus(self):
+        import annotationlib
+
+        def target(*, a: list[int]) -> list[int]:
+            return a
+
+        def list():
+            return
+
+        wrapper = wrapt.FunctionWrapper(target, passthru_wrapper)
+        target.__annotations__ = {"a": int, "return": int}
+
+        self.assertIsNone(wrapper.__annotate__)
+        self.assertEqual(
+            annotationlib.get_annotations(
+                wrapper, format=annotationlib.Format.FORWARDREF
+            ),
+            {"a": int, "return": int},
+        )
+        self.assertEqual(
+            str(inspect.signature(wrapper, follow_wrapped=False)),
+            "(*, a: int) -> int",
+        )
+
+    def test_replace_annotations_after_wrapped_reassignment(self):
+        def first(value: str) -> str:
+            return value
+
+        def second(value):
+            return value
+
+        wrapper = wrapt.FunctionWrapper(first, passthru_wrapper)
+        wrapper.__wrapped__ = second
+        second.__annotations__ = {"value": int}
+
+        self.assertEqual(wrapper.__annotations__, {"value": int})
+        self.assertEqual(
+            str(inspect.signature(wrapper, follow_wrapped=False)), "(value: int)"
+        )
+
+    def test_callable_without_initial_annotations(self):
+        class CallableTarget:
+            def __call__(self, value):
+                return value
+
+        target = CallableTarget()
+        wrapper = wrapt.FunctionWrapper(target, passthru_wrapper)
+
+        self.assertFalse(hasattr(wrapper, "__annotations__"))
+
+        target.__annotations__ = {"value": int}
+
+        self.assertEqual(wrapper.__annotations__, {"value": int})
+
+        del target.__annotations__
+
+        self.assertFalse(hasattr(wrapper, "__annotations__"))
+
+    def test_custom_annotations_descriptor_preserved(self):
+        class CustomAnnotationsProxy(wrapt.BaseObjectProxy):
+            @property
+            def __annotations__(self):
+                return {"custom": int}
+
+        def target(value: str) -> str:
+            return value
+
+        proxy = CustomAnnotationsProxy(target)
+
+        self.assertEqual(proxy.__annotations__, {"custom": int})
+        with self.assertRaises(AttributeError):
+            proxy.__annotations__ = {"value": float}
+        with self.assertRaises(AttributeError):
+            del proxy.__annotations__
+        self.assertEqual(target.__annotations__, {"value": str, "return": str})
+
+    def test_with_signature_annotations_not_overwritten(self):
+        def proto(value: int) -> int:
+            return value
+
+        @wrapt.with_signature(prototype=proto)
+        def target(value: str) -> str:
+            return value
+
+        self.assertEqual(target.__annotations__, {"value": int, "return": int})
+        with self.assertRaises(AttributeError):
+            target.__annotations__ = {"value": float}
+        with self.assertRaises(AttributeError):
+            del target.__annotations__
+        self.assertEqual(
+            target.__wrapped__.__annotations__, {"value": str, "return": str}
+        )
+
+    @unittest.skipIf(
+        wrapt.__wrapt__._using_c_extension,
+        "Pure-Python proxy class annotation isolation",
+    )
+    def test_class_annotations_do_not_shadow_instance_pure_python(self):
+        class EmptyProxy(wrapt.BaseObjectProxy):
+            pass
+
+        class AnnotatedProxy(wrapt.BaseObjectProxy):
+            _self_tag: str = "tag"
+
+        class CustomAnnotationsProxy(wrapt.BaseObjectProxy):
+            @property
+            def __annotations__(self):
+                return {"custom": int}
+
+        class AnnotatedCustomProxy(CustomAnnotationsProxy):
+            _self_extra: int = 1
+
+        def target(value):
+            return value
+
+        self.assertEqual(EmptyProxy.__annotations__, {})
+        self.assertEqual(AnnotatedProxy.__annotations__, {"_self_tag": str})
+        self.assertEqual(inspect.get_annotations(EmptyProxy), {})
+        self.assertEqual(inspect.get_annotations(AnnotatedProxy), {"_self_tag": str})
+        self.assertEqual(typing.get_type_hints(EmptyProxy), {})
+        self.assertEqual(typing.get_type_hints(AnnotatedProxy), {"_self_tag": str})
+
+        empty_proxy = EmptyProxy(target)
+        annotated_proxy = AnnotatedProxy(target)
+        custom_proxy = AnnotatedCustomProxy(target)
+        target.__annotations__ = {"value": int}
+
+        self.assertEqual(empty_proxy.__annotations__, {"value": int})
+        self.assertEqual(annotated_proxy.__annotations__, {"value": int})
+        self.assertEqual(custom_proxy.__annotations__, {"custom": int})
+        self.assertEqual(AnnotatedProxy.__annotations__, {"_self_tag": str})
+
+        EmptyProxy.__annotations__ = {"dynamic": bytes}
+        self.assertEqual(EmptyProxy.__annotations__, {"dynamic": bytes})
+        self.assertEqual(empty_proxy.__annotations__, {"value": int})
+        del EmptyProxy.__annotations__
+        self.assertEqual(EmptyProxy.__annotations__, {})
+        self.assertEqual(empty_proxy.__annotations__, {"value": int})
+
+        seen = []
+
+        class CustomGetattrBase(wrapt.BaseObjectProxy):
+            def __getattribute__(self, name):
+                seen.append(name)
+                return super().__getattribute__(name)
+
+        class AnnotatedCustomGetattr(CustomGetattrBase):
+            _self_flag: int = 1
+
+        custom_getattr_proxy = AnnotatedCustomGetattr(target)
+        self.assertEqual(custom_getattr_proxy._self_flag, 1)
+        self.assertIn("_self_flag", seen)
+        self.assertEqual(custom_getattr_proxy.__annotations__, {"value": int})

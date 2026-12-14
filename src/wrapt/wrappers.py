@@ -130,6 +130,56 @@ def _inherited_doc_descriptor(bases):
     return None
 
 
+def _find_attr_descriptor(cls, name, *, data_only=False):
+    # Walk the MRO dictionaries directly so we never invoke type.__annotations__
+    # (which on Python < 3.14 lazily populates cls.__dict__['__annotations__']).
+    for klass in cls.__mro__:
+        entry = vars(klass).get(name)
+        if entry is None:
+            continue
+        entry_type = type(entry)
+        if data_only:
+            if hasattr(entry_type, "__set__") or hasattr(entry_type, "__delete__"):
+                return entry
+        elif hasattr(entry_type, "__get__"):
+            return entry
+    return None
+
+
+def _annotations_getattribute(self, name):
+    # Installed only on proxy subclasses whose class body (or class-level
+    # assignment) placed a plain __annotations__ dict in cls.__dict__ on
+    # Python < 3.14, so instance lookup delegates to __wrapped__ unless a
+    # subclass overrides __annotations__ with a descriptor.
+    if name == "__annotations__":
+        descriptor = _find_attr_descriptor(type(self), name)
+        if descriptor is not None:
+            return descriptor.__get__(self, type(self))
+        return getattr(self.__wrapped__, name)
+    return object.__getattribute__(self, name)
+
+
+def _install_annotations_getattribute(klass):
+    if "__getattribute__" in vars(klass):
+        return
+    inherited = klass.__getattribute__
+    if inherited is _annotations_getattribute:
+        return
+    if inherited is object.__getattribute__:
+        type.__setattr__(klass, "__getattribute__", _annotations_getattribute)
+        return
+
+    def _wrapped_annotations_getattribute(self, name):
+        if name == "__annotations__":
+            descriptor = _find_attr_descriptor(type(self), name)
+            if descriptor is not None:
+                return descriptor.__get__(self, type(self))
+            return getattr(self.__wrapped__, name)
+        return inherited(self, name)
+
+    type.__setattr__(klass, "__getattribute__", _wrapped_annotations_getattribute)
+
+
 class _ObjectProxyMetaType(type):
     # Properties on the metaclass control type-level access to __module__
     # and __doc__ (e.g. ObjectProxy.__module__). Without these, the
@@ -154,6 +204,28 @@ class _ObjectProxyMetaType(type):
     @__doc__.setter
     def __doc__(cls, value):
         type.__setattr__(cls, "_cls_real_doc", value)
+
+    @property
+    def __annotations__(cls):
+        # On Python < 3.14, reading cls.__annotations__ via type.__annotations__
+        # lazily inserts an empty dict into cls.__dict__, which would shadow
+        # instance __getattr__ delegation for all instances of the proxy class.
+        ann = vars(cls).get("__annotations__")
+        if ann is not None:
+            return ann
+        if sys.version_info >= (3, 14):
+            return vars(type)["__annotations__"].__get__(cls)
+        return {}
+
+    @__annotations__.setter
+    def __annotations__(cls, value):
+        vars(type)["__annotations__"].__set__(cls, value)
+        if sys.version_info < (3, 14):
+            _install_annotations_getattribute(cls)
+
+    @__annotations__.deleter
+    def __annotations__(cls):
+        vars(type)["__annotations__"].__delete__(cls)
 
     def __new__(cls, name, bases, dictionary):
         # Copy our special properties into the class so that they
@@ -210,6 +282,11 @@ class _ObjectProxyMetaType(type):
             type.__setattr__(klass, "_cls_real_module", real_module)
         if real_doc is not None:
             type.__setattr__(klass, "_cls_real_doc", real_doc)
+
+        if sys.version_info < (3, 14):
+            ann = dictionary.get("__annotations__")
+            if ann is not None and not hasattr(type(ann), "__get__"):
+                _install_annotations_getattribute(klass)
 
         return klass
 
@@ -285,24 +362,6 @@ class ObjectProxy(_ObjectProxyDictBase, metaclass=_ObjectProxyMetaType):
             object.__setattr__(self, "__qualname__", wrapped.__qualname__)
         except AttributeError:
             pass
-
-        # Python 3.10 onwards also does not allow itself to be overridden
-        # using a property and it must instead be set explicitly. Python
-        # 3.14 onwards uses deferred evaluation of annotations via the
-        # __annotate__ attribute, so we copy that instead to avoid
-        # triggering eager evaluation which can fail if names referenced
-        # in annotations have been shadowed.
-
-        if sys.version_info >= (3, 14):
-            try:
-                object.__setattr__(self, "__annotate__", wrapped.__annotate__)
-            except AttributeError:
-                pass
-        else:
-            try:
-                object.__setattr__(self, "__annotations__", wrapped.__annotations__)
-            except AttributeError:
-                pass
 
     @property
     def __object_proxy__(self):
@@ -403,24 +462,6 @@ class ObjectProxy(_ObjectProxyDictBase, metaclass=_ObjectProxyMetaType):
                 object.__setattr__(self, "__qualname__", value.__qualname__)
             except AttributeError:
                 pass
-            if sys.version_info >= (3, 14):
-                try:
-                    object.__delattr__(self, "__annotate__")
-                except AttributeError:
-                    pass
-                try:
-                    object.__setattr__(self, "__annotate__", value.__annotate__)
-                except AttributeError:
-                    pass
-            else:
-                try:
-                    object.__delattr__(self, "__annotations__")
-                except AttributeError:
-                    pass
-                try:
-                    object.__setattr__(self, "__annotations__", value.__annotations__)
-                except AttributeError:
-                    pass
 
             __wrapped_setattr_fixups__ = getattr(
                 self, "__wrapped_setattr_fixups__", None
@@ -433,13 +474,12 @@ class ObjectProxy(_ObjectProxyDictBase, metaclass=_ObjectProxyMetaType):
             setattr(self.__wrapped__, name, value)
             object.__setattr__(self, name, value)
 
-        elif name == "__annotations__":
-            setattr(self.__wrapped__, name, value)
-            object.__setattr__(self, name, value)
-
-        elif name == "__annotate__":
-            setattr(self.__wrapped__, name, value)
-            object.__setattr__(self, name, value)
+        elif name == "__annotations__" or name == "__annotate__":
+            descriptor = _find_attr_descriptor(type(self), name, data_only=True)
+            if descriptor is not None:
+                descriptor.__set__(self, value)
+            else:
+                setattr(self.__wrapped__, name, value)
 
         elif hasattr(type(self), name):
             object.__setattr__(self, name, value)
@@ -496,19 +536,12 @@ class ObjectProxy(_ObjectProxyDictBase, metaclass=_ObjectProxyMetaType):
             object.__delattr__(self, name)
             delattr(self.__wrapped__, name)
 
-        elif name == "__annotations__":
-            try:
-                object.__delattr__(self, name)
-            except AttributeError:
-                pass
-            delattr(self.__wrapped__, name)
-
-        elif name == "__annotate__":
-            try:
-                object.__delattr__(self, name)
-            except AttributeError:
-                pass
-            delattr(self.__wrapped__, name)
+        elif name == "__annotations__" or name == "__annotate__":
+            descriptor = _find_attr_descriptor(type(self), name, data_only=True)
+            if descriptor is not None:
+                descriptor.__delete__(self)
+            else:
+                delattr(self.__wrapped__, name)
 
         elif hasattr(type(self), name):
             object.__delattr__(self, name)
@@ -1078,6 +1111,9 @@ class BoundFunctionWrapper(_FunctionWrapperBase):
             raise AttributeError(
                 f"'{type(self).__name__}' object has no attribute '{name}'"
             )
+
+        if name == "__annotations__" or name == "__annotate__":
+            return super().__getattr__(name)
 
         if self._self_parent is not None:
             try:
