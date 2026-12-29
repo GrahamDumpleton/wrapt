@@ -9,6 +9,11 @@ Version 2.6.0
 * Support for Python 3.9, which reached end of life in October 2025, has
   been removed. Python version 3.10 or later is now required.
 
+* The ``wheel`` package is no longer listed as a build requirement, as
+  setuptools has been able to build wheels on its own since version 70.1.
+  The minimum version of setuptools is now 77.0, which was already needed
+  for the SPDX license expression used in ``pyproject.toml``.
+
 **Bugs Fixed**
 
 * When using the C extension, a ``wrapt.BoundFunctionWrapper`` or
