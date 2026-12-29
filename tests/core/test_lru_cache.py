@@ -563,6 +563,24 @@ class TestObjectProxySubclass(unittest.TestCase):
         self.assertEqual(info.misses, 1)
 
 
+class TestInvalidArguments(unittest.TestCase):
+    # Invalid keyword arguments must be rejected when the decorator is
+    # created, as functools.lru_cache does, rather than on the first
+    # call of the decorated function.
+
+    def test_unknown_keyword_argument(self):
+        with self.assertRaises(TypeError):
+            wrapt.lru_cache(unknown=1)
+
+    def test_non_integer_maxsize(self):
+        with self.assertRaises(TypeError):
+            wrapt.lru_cache(maxsize="x")
+
+    def test_float_maxsize(self):
+        with self.assertRaises(TypeError):
+            wrapt.lru_cache(maxsize=1.5)
+
+
 class TestIntrospection(unittest.TestCase):
     def test_function_name(self):
         self.assertEqual(cached_function.__name__, "cached_function")
