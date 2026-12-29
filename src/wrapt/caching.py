@@ -274,6 +274,14 @@ def lru_cache(func=None, /, **kwargs):
     these operate on the cache for the bound instance or class.
     """
 
+    # Validate the keyword arguments now, as functools.lru_cache does,
+    # rather than deferring the error to the first call of the decorated
+    # function, since the caches themselves are only created lazily on
+    # first call. Constructing the decorator is enough to trigger the
+    # same checks; the result is discarded.
+
+    _functools_lru_cache(**kwargs)
+
     if func is None:
         return partial(lru_cache, **kwargs)
 
