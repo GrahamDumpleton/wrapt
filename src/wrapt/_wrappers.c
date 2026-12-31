@@ -500,7 +500,13 @@ static int raise_uninitialized_wrapper_error(WraptObjectProxyObject *object)
     PyErr_Clear();
   }
 
-  if (object->init_called)
+  int init_called;
+
+  Py_BEGIN_CRITICAL_SECTION(object);
+  init_called = object->init_called;
+  Py_END_CRITICAL_SECTION();
+
+  if (init_called)
   {
     PyErr_SetString(state->WrapperNotInitializedError,
                     "wrapper is in an inconsistent state: __wrapped__ is not set");
@@ -639,7 +645,9 @@ static int WraptObjectProxy_raw_init(WraptObjectProxyObject *self,
       if (callback != Py_None)
       {
         Py_DECREF(callback);
+        Py_BEGIN_CRITICAL_SECTION(self);
         self->init_called = 1;
+        Py_END_CRITICAL_SECTION();
         return 0;
       }
       else
@@ -664,9 +672,8 @@ static int WraptObjectProxy_raw_init(WraptObjectProxyObject *self,
   Py_INCREF(wrapped);
   Py_BEGIN_CRITICAL_SECTION(self);
   Py_XSETREF(self->wrapped, wrapped);
-  Py_END_CRITICAL_SECTION();
-
   self->init_called = 1;
+  Py_END_CRITICAL_SECTION();
 
   object = PyObject_GetAttr(wrapped, module_str);
 
